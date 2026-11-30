@@ -100,6 +100,34 @@ bool breathingNow(unsigned long now) {
   return breathedYet && now - lastBreath < BREATH_GRACE_MS;
 }
 
+// The OLED can drop off the bus when a wire comes loose. Every couple of
+// seconds, ask it for an answer. While it's gone the loop skips drawing, so
+// it doesn't wait out a timeout on every frame; when it answers again it's
+// started over, because a screen that lost power comes back blank.
+const uint8_t OLED_ADDRESS = 0x3C;
+const unsigned long OLED_CHECK_MS = 2000;
+unsigned long oledCheckAt = 0;
+bool oledLost = false;
+
+void checkOled(unsigned long now) {
+  if (now - oledCheckAt < OLED_CHECK_MS) return;
+  oledCheckAt = now;
+  Wire.clearWireTimeoutFlag();
+  Wire.beginTransmission(OLED_ADDRESS);
+  bool answers = Wire.endTransmission() == 0 && !Wire.getWireTimeoutFlag();
+  if (!answers) {
+    if (!oledLost) Serial.println("oled lost");
+    oledLost = true;
+    return;
+  }
+  if (oledLost) {
+    oled.begin();
+    oled.setBusClock(400000);
+    oledLost = false;
+    Serial.println("oled back");
+  }
+}
+
 float readCm() {
   // Some HC-SR04s hold ECHO high for a while after a ping that heard nothing,
   // and ignore a new trigger until it drops, so one miss turns into many.
@@ -359,6 +387,8 @@ void loop() {
     rateStart = millis();
   }
 
+  checkOled(now);
+  if (oledLost) return;
   oled.firstPage();
   do {
     drawHeader(now);
